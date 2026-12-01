@@ -1,0 +1,11 @@
+Package: com.axs.glasskeys27
+Name: Glass Keys 27
+Version: 5.2.0
+Architecture: iphoneos-arm
+Description: Adjustable iOS 27-inspired native keyboard appearance for iOS 16 and 17.
+Maintainer: Axs <qiaozhini000@163.com>
+Author: Axs <qiaozhini000@163.com>
+Section: Axs-Tweaks
+Depends: mobilesubstrate, preferenceloader
+Icon: https://axs66.github.io/pro/icon/glasskeys27.png
+Sileodepiction: https://axs66.github.io/pro/sileodepiction/glasskeys27/js.json
