@@ -26,6 +26,78 @@ static char tintKey;
 static char materialKey;
 static char hostKey;
 static NSHashTable<UIView *> *hosts;
+static NSHashTable<UIView *> *docks;
+static char dockBackgroundKey;
+
+@interface AxsGlassKeys27DockBackground : NSObject
+@property(strong) UIColor *color;
+@property(strong) CAShapeLayer *layer;
+@end
+@implementation AxsGlassKeys27DockBackground
+@end
+
+static void AxsGlassKeys27ApplyDockBackground(UIView *dock) {
+    AxsGlassKeys27DockBackground *state = objc_getAssociatedObject(dock, &dockBackgroundKey);
+    if (!style.enabled || !dock.window || CGRectIsEmpty(dock.bounds)) {
+        if (state) {
+            if (!dock.backgroundColor || CGColorGetAlpha(dock.backgroundColor.CGColor) == 0)
+                dock.backgroundColor = state.color;
+            [state.layer removeFromSuperlayer];
+            objc_setAssociatedObject(dock, &dockBackgroundKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        return;
+    }
+
+    CGRect dockRect = [dock convertRect:dock.bounds toView:dock.window];
+    CGFloat top = CGFLOAT_MAX;
+    for (UIView *backdrop in backdrops.allObjects) {
+        if (backdrop.window != dock.window || backdrop.hidden || backdrop.alpha <= 0 ||
+            CGRectIsEmpty(backdrop.bounds)) continue;
+        CGRect rect = [backdrop convertRect:backdrop.bounds toView:dock.window];
+        if (fabs(CGRectGetMinX(rect) - CGRectGetMinX(dockRect)) > 2 ||
+            fabs(CGRectGetWidth(rect) - CGRectGetWidth(dockRect)) > 2 ||
+            CGRectGetMinY(rect) < CGRectGetMinY(dockRect) - 2 ||
+            CGRectGetMinY(rect) >= CGRectGetMaxY(dockRect)) continue;
+        top = MIN(top, CGRectGetMinY(rect));
+    }
+    if (top == CGFLOAT_MAX) {
+        if (state) {
+            if (!dock.backgroundColor || CGColorGetAlpha(dock.backgroundColor.CGColor) == 0)
+                dock.backgroundColor = state.color;
+            [state.layer removeFromSuperlayer];
+            objc_setAssociatedObject(dock, &dockBackgroundKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        return;
+    }
+
+    UIColor *color = dock.backgroundColor;
+    if (color && CGColorGetAlpha(color.CGColor) > 0) {
+        if (!state) {
+            state = [AxsGlassKeys27DockBackground new];
+            state.layer = [CAShapeLayer layer];
+            [dock.layer insertSublayer:state.layer atIndex:0];
+            objc_setAssociatedObject(dock, &dockBackgroundKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        state.color = color;
+        dock.backgroundColor = UIColor.clearColor;
+    }
+    if (!state) return;
+
+    CGPoint localTop = [dock convertPoint:CGPointMake(CGRectGetMinX(dockRect), top) fromView:dock.window];
+    CGRect fill = dock.bounds;
+    fill.size.height = CGRectGetMaxY(fill) - localTop.y;
+    fill.origin.y = localTop.y;
+    CGFloat radius = MIN(style.panelRadius, MIN(fill.size.width, fill.size.height) / 2);
+    UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:fill
+        byRoundingCorners:UIRectCornerTopLeft | UIRectCornerTopRight
+        cornerRadii:CGSizeMake(radius, radius)];
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    state.layer.frame = dock.bounds;
+    state.layer.path = path.CGPath;
+    state.layer.fillColor = [state.color resolvedColorWithTraitCollection:dock.traitCollection].CGColor;
+    [CATransaction commit];
+}
 
 @interface UIView (GKKeyboardHost)
 - (UIView *)inputBackdropView;
@@ -187,6 +259,7 @@ static void ApplyVisible(UIView *view) {
     Apply(view);
     if (style.enabled) JoinKeyboardBackdrops();
     [CATransaction commit];
+    for (UIView *dock in docks.allObjects) AxsGlassKeys27ApplyDockBackground(dock);
 }
 
 static NSHashTable<UIView *> *candidateArrows;
@@ -334,6 +407,7 @@ static void Reapply(void) {
     }
     if (style.enabled) JoinKeyboardBackdrops();
     [CATransaction commit];
+    for (UIView *dock in docks.allObjects) AxsGlassKeys27ApplyDockBackground(dock);
 }
 
 static void Reload(CFNotificationCenterRef center, void *observer, CFStringRef name,
@@ -412,6 +486,7 @@ __attribute__((constructor)) static void Initialize(void) {
             GKSetLabelPressed(view,NO);GKApplyKeyLabel(view);
         });
         hosts = [NSHashTable weakObjectsHashTable];
+        docks = [NSHashTable weakObjectsHashTable];
         candidateArrows = [NSHashTable weakObjectsHashTable];
         candidateLists = [NSHashTable weakObjectsHashTable];
         if (!NSClassFromString(@"TUICandidateArrowButton")) {
@@ -459,6 +534,14 @@ __attribute__((constructor)) static void Initialize(void) {
             if ([parent isKindOfClass:NSClassFromString(@"UIKBInputBackdropView")]) {
                 ApplyVisible(parent);
             }
+        });
+        ObserveClass(@"UIKeyboardDockView", @selector(layoutSubviews), NO, ^(UIView *dock) {
+            [docks addObject:dock];
+            __weak UIView *weakDock = dock;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                UIView *strongDock = weakDock;
+                if (strongDock) AxsGlassKeys27ApplyDockBackground(strongDock);
+            });
         });
         ObserveClass(@"UIPeripheralHostView", @selector(layoutSubviews), NO, ^(UIView *host) {
             if (!host.window || ![host respondsToSelector:@selector(inputBackdropView)]) return;
